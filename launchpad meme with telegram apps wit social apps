@@ -1,0 +1,145 @@
+
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+contract MemeLaunchpad {
+
+    struct MemeToken {
+        string name;
+        string symbol;
+        string imageURI;
+        address creator;
+        uint256 supply;
+        uint256 reserve;
+        bool graduated;
+    }
+
+    mapping(uint256 => MemeToken) public tokens;
+    mapping(uint256 => mapping(address => uint256))
+        public balances;
+
+    mapping(uint256 => mapping(address => uint256))
+        public likes;
+
+    mapping(address => uint256) public reputation;
+
+    uint256 public tokenCount;
+    uint256 public constant INITIAL_PRICE = 0.0001 ether;
+    uint256 public constant GRADUATION_TARGET = 10 ether;
+
+    event TokenCreated(
+        uint256 indexed id,
+        address creator,
+        string name,
+        string symbol
+    );
+
+    event TokenBought(
+        uint256 indexed id,
+        address buyer,
+        uint256 amount
+    );
+
+    event TokenSold(
+        uint256 indexed id,
+        address seller,
+        uint256 amount
+    );
+
+    event TokenLiked(
+        uint256 indexed id,
+        address user
+    );
+
+    function createToken(
+        string memory _name,
+        string memory _symbol,
+        string memory _imageURI
+    ) external payable {
+
+        require(msg.value >= 0.01 ether, "Creation fee");
+
+        tokenCount++;
+
+        tokens[tokenCount] = MemeToken({
+            name: _name,
+            symbol: _symbol,
+            imageURI: _imageURI,
+            creator: msg.sender,
+            supply: 0,
+            reserve: 0,
+            graduated: false
+        });
+
+        reputation[msg.sender] += 10;
+
+        emit TokenCreated(
+            tokenCount,
+            msg.sender,
+            _name,
+            _symbol
+        );
+    }
+
+    function buyToken(uint256 id) external payable {
+
+        MemeToken storage token = tokens[id];
+
+        require(id > 0 && id <= tokenCount, "Invalid token");
+        require(!token.graduated, "Graduated");
+        require(msg.value > 0, "Invalid ETH");
+
+        uint256 amount = (msg.value * 1 ether) /
+            (INITIAL_PRICE + token.supply * 1e12);
+
+        require(amount > 0, "Too little ETH");
+
+        token.supply += amount;
+        token.reserve += msg.value;
+
+        balances[id][msg.sender] += amount;
+
+        reputation[msg.sender] += 1;
+
+        if (token.reserve >= GRADUATION_TARGET) {
+            token.graduated = true;
+        }
+
+        emit TokenBought(id, msg.sender, amount);
+    }
+
+    function sellToken(
+        uint256 id,
+        uint256 amount
+    ) external {
+
+        MemeToken storage token = tokens[id];
+
+        require(!token.graduated, "Graduated");
+        require(balances[id][msg.sender] >= amount, "Balance low");
+
+        uint256 payout = amount *
+            (INITIAL_PRICE + token.supply * 1e12) / 1 ether;
+
+        require(token.reserve >= payout, "Insufficient reserve");
+
+        token.supply -= amount;
+        token.reserve -= payout;
+        balances[id][msg.sender] -= amount;
+
+        payable(msg.sender).transfer(payout);
+
+        emit TokenSold(id, msg.sender, amount);
+    }
+
+    function likeToken(uint256 id) external {
+
+        require(id > 0 && id <= tokenCount, "Invalid token");
+        require(likes[id][msg.sender] == 0, "Already liked");
+
+        likes[id][msg.sender] = 1;
+        reputation[msg.sender] += 2;
+
+        emit TokenLiked(id, msg.sender);
+    }
+}
